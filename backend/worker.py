@@ -30,6 +30,19 @@ def _reset_rope_cache(model) -> int:  # noqa: ANN001 - torch nn.Module
     return count
 
 
+def _force_sdpa_attention(model) -> None:  # noqa: ANN001 - remote-code model
+    """Keep LocateAnything's Qwen2 decoder on the supported SDPA mask path."""
+    llm = getattr(getattr(model, "language_model", None), "model", None)
+    if llm is not None:
+        llm._attn_implementation = "sdpa"
+        if getattr(llm, "config", None) is not None:
+            llm.config._attn_implementation = "sdpa"
+    if getattr(model, "config", None) is not None:
+        model.config._attn_implementation = "sdpa"
+        if getattr(model.config, "text_config", None) is not None:
+            model.config.text_config._attn_implementation = "sdpa"
+
+
 def enumerate_devices() -> list[dict]:
     """List visible CUDA GPUs with VRAM + compatibility. Never raises."""
     try:
@@ -123,10 +136,16 @@ class RealEngine:
             model_path, trust_remote_code=True, use_fast=False
         )
         self.model = (
-            AutoModel.from_pretrained(model_path, dtype=self.dtype, trust_remote_code=True)
+            AutoModel.from_pretrained(
+                model_path,
+                torch_dtype=self.dtype,
+                trust_remote_code=True,
+                attn_implementation="sdpa",
+            )
             .to(self.device)
             .eval()
         )
+        _force_sdpa_attention(self.model)
         self.model_loaded = True
 
     def predict(

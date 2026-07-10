@@ -1,170 +1,104 @@
-# locate-anything
+# LocateAnything 本地 VOC 预标注工具
 
-A sleek, mobile-friendly web UI for **[NVIDIA LocateAnything-3B](https://huggingface.co/nvidia/LocateAnything-3B)** — point it at an image, type what you want to find in plain language, and get bounding boxes back. Object detection, phrase grounding, OCR/text localization, document layout, GUI element grounding, and pointing — all from one prompt box.
+这个仓库当前主要用于本地批量预标注，不按原项目的 Docker 网页端流程使用。核心脚本是
+[`scripts/prelabel_voc.py`](scripts/prelabel_voc.py)，它会调用本地
+LocateAnything-3B 模型，对图片批量生成 Pascal VOC 格式的 `xml` 标注文件。
 
-Run it on your own NVIDIA GPU with a single `docker compose up`.
+## 主要用途
 
-> [!IMPORTANT]
-> **Model license is non-commercial.** `LocateAnything-3B` is released under the [NVIDIA license](https://huggingface.co/nvidia/LocateAnything-3B) for **academic / research / non-commercial** use only. This UI is a convenience wrapper — using it does not grant any commercial rights to the model. The UI code itself is Apache-2.0 (see [LICENSE](./LICENSE)).
+- 批量扫描数据集中的图片目录。
+- 按指定类别 prompt 调用本地 LocateAnything-3B 推理。
+- 在图片目录同级生成 Pascal VOC `Annotations/*.xml`。
+- 生成的 XML 可以继续用 LabelImg、CVAT 或其他 VOC 工具人工复核和修正。
 
-## Features
+## 模型准备
 
-- **One prompt, many tasks** — detection, phrase grounding, text detection, document layout, GUI grounding, pointing.
-- **Speed/quality toggle** — `fast` / `hybrid` / `slow` Parallel Box Decoding.
-- **Search history** — every search (image + prompt + results) is saved and re-runnable.
-- **Mobile-first** — works on your phone, including the camera.
-- **GPU preflight** — tells you up front whether your card is supported.
-
-## Screenshots
-
-|  |  |
-|---|---|
-| **Home** — upload, prompt, task presets, decode mode | **Detection** — labeled reticle boxes show what was found |
-| ![Home view](docs/screenshots/home.png) | ![Detection result](docs/screenshots/detection-updated.png) |
-
-**System** — GPU/health readout, GPU picker, and the configurable backend URL
-
-![System view](docs/screenshots/system.png)
-
-## Demo
-
-Detecting chickens in a live scene — prompt to reticle boxes:
-
-https://github.com/user-attachments/assets/105110b3-1ab8-4107-99f4-14dcdb5aad82
-
-## Requirements
-
-- An NVIDIA GPU: **Ampere / Lovelace / Hopper / Blackwell** — RTX **30 / 40 / 50**-series, A100, H100. ~**12GB+ VRAM** recommended. (The image ships CUDA 12.8 PyTorch with native kernels through Blackwell `sm_120`, so 50-series cards work out of the box; pre-Ampere cards aren't supported by the model.)
-- **Docker** with the NVIDIA Container Toolkit (`--gpus all`). Works on native Linux, **WSL2**, and Windows via Docker Desktop's WSL2 backend.
-- Linux / WSL2 host (the model is Linux + CUDA + BF16 only).
-
-## Supported GPUs
-
-Rule of thumb: **any NVIDIA GPU with CUDA compute capability ≥ 8.0 (Ampere or newer)**. The model uses BF16, which rules out pre-Ampere cards. ~12GB+ VRAM is recommended — 8GB cards can work but may run out of memory on large images.
-
-| Architecture | Compute | Consumer (GeForce) | Workstation / Data center |
-|---|---|---|---|
-| **Blackwell** | 10.0 / 12.0 | RTX 5090, 5080, 5070 Ti, 5070, 5060 Ti, 5060 | RTX PRO 6000 Blackwell, B100, B200 |
-| **Hopper** | 9.0 | — | H100, H200, GH200 |
-| **Ada Lovelace** | 8.9 | RTX 4090, 4080 (Super), 4070 Ti/Super, 4070 (Super), 4060 Ti, 4060 | RTX 6000 Ada, L40/L40S, L4 |
-| **Ampere** | 8.0 / 8.6 | RTX 3090 Ti, 3090, 3080 Ti, 3080, 3070 Ti, 3070, 3060 Ti, 3060 (12GB) | A100, A40, A30, A10, RTX A6000/A5000/A4000 |
-
-Laptop/mobile and "Super"/"Ti" variants of the above are also fine. **Not supported:** GTX 10-series (Pascal), RTX 20-series / GTX 16-series (Turing) — no BF16. Run `bash scripts/check-gpu.sh` to confirm your card.
-
-## Quickstart
-
-### Option A — prebuilt images (no source, no build)
-
-On Windows, first install **Docker Desktop** (choose the **WSL 2** engine and enable
-WSL Integration). Optionally confirm Docker can see your GPU:
-
-```bash
-docker run --rm --gpus all nvidia/cuda:12.8.1-base-ubuntu22.04 nvidia-smi
-```
-
-Then, in an empty folder, grab the end-user compose file and start it.
-
-**Linux / macOS / WSL:**
-
-```bash
-mkdir la-app && cd la-app
-curl -O https://raw.githubusercontent.com/gammahazard/locate-anything/main/docker-compose.ghcr.yml
-mv docker-compose.ghcr.yml docker-compose.yml
-docker compose pull
-docker compose up
-```
-
-**Windows (PowerShell):**
+可以使用仓库里的下载脚本下载模型，也可以直接使用已经下载好的本地模型目录。
 
 ```powershell
-mkdir la-app; cd la-app
-curl.exe -O https://raw.githubusercontent.com/gammahazard/locate-anything/main/docker-compose.ghcr.yml
-Move-Item -Force docker-compose.ghcr.yml docker-compose.yml
-docker compose pull
-docker compose up
+python scripts\downloading.py --output-dir \models\LocateAnything-3B
 ```
 
-Open <http://localhost:9080>. On the **first run** the backend downloads the ~6GB
-model into a cached volume — the UI shows "loading model…" until it's ready (a minute
-or two), then later runs start in seconds. Pin a version with `LA_VERSION=0.1.1` in a
-`.env` (the image tag has no leading `v`); omit it for `latest`.
+网络不稳定时可以指定 Hugging Face 镜像：
 
-### Option B — build from source (developers)
-
-```bash
-git clone git@github.com:gammahazard/locate-anything.git
-cd locate-anything
-cp .env.example .env
-docker compose up        # builds the images locally
+```powershell
+python scripts\downloading.py --output-dir \models\LocateAnything-3B --endpoint https://hf-mirror.com
 ```
 
-Then open <http://localhost:9080>. The first run downloads the ~6GB model into a cached volume; later runs are fast.
+## 数据目录约定
 
-Not sure your card is supported? Run the preflight check first:
+脚本的输入是数据集根目录，不是单张图片。默认会在输入根目录下递归查找所有名为 `images` 的文件夹，然后在每个
+`images` 的同级创建 `Annotations` 文件夹。
 
-```bash
-bash scripts/check-gpu.sh
+示例结构：
+
+```text
+\dataset_root
+├── batch_001
+│   ├── images
+│   │   ├── 000001.jpg
+│   │   └── 000002.jpg
+│   └── Annotations
+│       ├── 000001.xml
+│       └── 000002.xml
+└── batch_002
+    ├── images
+    │   └── 000003.jpg
+    └── Annotations
+        └── 000003.xml
 ```
 
-### Ports already in use?
+支持的图片后缀：`.jpg`、`.jpeg`、`.png`、`.webp`。
 
-Only the **web UI** port (9080) needs to be free — the backend isn't published by
-default. If 9080 is taken, either set `FRONTEND_PORT` in `.env`, or let the helper
-pick the next free port automatically:
+## 本地批量预标注
 
-```bash
-scripts/run.sh           # finds a free UI port and prints the URL
-scripts/run.sh --ghcr    # prebuilt images   ·   --mock for no-GPU
+常用命令：
+
+```powershell
+python scripts\prelabel_voc.py \dataset_root `
+  --model-path \models\LocateAnything-3B `
+  --device 0 `
+  --prompt "person, car, dog" `
+  --image_folder images `
+  --output_folder Annotations `
+  --mode hybrid
 ```
 
-### No GPU? Try the UI in mock mode
+输出规则：
 
-No GPU, no model download — deterministic fake boxes so you can explore the whole UI on any machine:
+- 每张图片生成一个同名 `.xml`。
+- XML 坐标会被限制在图片宽高范围内。
+- 如果模型输出了 `<ref>` 标签，会优先使用模型返回的类别名。
+- 如果模型没有返回类别名，且 `--prompt` 只有一个类别，则使用该类别名；否则使用 `object`。
+- 已存在的 XML 默认不覆盖，需要重新生成时加 `--overwrite`。
 
-```bash
-docker compose -f docker-compose.yml -f docker-compose.mock.yml up
+只标注单类并覆盖旧结果：
+
+```powershell
+python scripts\prelabel_voc.py \dataset_root `
+  --model-path \models\LocateAnything-3B `
+  --prompt "helmet" `
+  --overwrite
 ```
 
-### Remote GPU (use the UI from anywhere)
-
-No compatible local card — or on a Mac? Run the stack on any Linux GPU box and
-expose the backend port, then open the UI anywhere and set the backend URL under
-**System → backend url** — your phone or laptop drives a remote GPU over HTTP:
-
-```bash
-docker compose -f docker-compose.yml -f docker-compose.expose-backend.yml up
+多类别从零开始进行预标注：
+```powershell
+python scripts\prelabel_voc.py \dataset_root `
+  --model-path \models\LocateAnything-3B `
+  --prompt "person, bicycle" `
+  --image_folder JPEGImages `
+  --output_folder labels_xml
 ```
 
-## Updating
+## mhr_tool 工具速查
 
-Already running it? Don't re-create the folder or re-download the compose file —
-just pull the new release and restart **from the same folder you first ran it in**
-(that folder name is your Compose project, which keeps your cached model and history).
+`mhr_tool` 里是一些数据整理和标注后处理脚本，按需使用即可。
 
-**Prebuilt images (GHCR):**
-
-```bash
-docker compose pull   # fetch the new release
-docker compose up     # recreate containers with the new images
-```
-
-**Built from source:**
-
-```bash
-git pull
-docker compose up --build
-```
-
-Then **hard-refresh your browser** (Ctrl/Cmd+Shift+R) so it loads the new UI.
-
-- `docker compose pull` is required — `up` alone keeps the old cached `latest` image.
-- Running from a *different* folder creates a new Compose project with empty volumes, so it re-downloads the ~6GB model. Use the same folder to reuse the cache.
-- Pinned a version with `LA_VERSION`? Bump it (e.g. `LA_VERSION=0.1.3`) or remove it to track `latest`.
-
-## Development
-
-See [CONTRIBUTING.md](./CONTRIBUTING.md) for local dev (without Docker), commit conventions, and the test suite.
-
-## Acknowledgements
-
-Built on NVIDIA's [LocateAnything-3B](https://research.nvidia.com/labs/lpr/locate-anything/). This project is not affiliated with or endorsed by NVIDIA.
+| 脚本 | 用途 |
+| --- | --- |
+| `mhr_tool\object_rename.py` | 批量修改 VOC XML 中的 `<object><name>` 类别名。 |
+| `mhr_tool\copy_folder_txt.py` | 从 txt 读取文件夹名，在输入根目录中查找同名文件夹并复制到输出目录。 |
+| `mhr_tool\copy_2_tar.py` | 递归查找指定名称的目录，例如 `images`，并批量打成 `.tar`。 |
+| `mhr_tool\untar.py` | 递归查找指定 `.tar` 文件名并批量解压。 |
+| `mhr_tool\jetter_jiru.py` | 汇总多个 jitter 评估 txt 中的 `jitter_rate`。 |
+| `mhr_tool\qwen.py` | 使用本地 Qwen3-VL 辅助判断 XML 中指定类别目标是否被遮挡。 |

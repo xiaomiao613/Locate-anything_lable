@@ -12,7 +12,7 @@ services:
       HF_TOKEN: ${HF_TOKEN:-}
     volumes:
       - la-data:/data
-      - hf-cache:/hf_cache
+      - /hrmiao/locate_anything_model:/hf_cache
     # The backend port is NOT published by default — the frontend reaches it
     # over the internal network, so only the frontend port needs to be free.
     # To expose it (direct API / remote-GPU access), add the override:
@@ -39,4 +39,3 @@ services:
 
 volumes:
   la-data:
-  hf-cache:
